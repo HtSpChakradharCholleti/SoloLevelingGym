@@ -12,7 +12,7 @@ const withAndroidSplits = (config) => {
         abi {
             enable true
             reset()
-            include "arm64-v8a"
+            include(*(findProperty('reactNativeArchitectures') ?: 'arm64-v8a').split(','))
             universalApk false
         }
     }`;
