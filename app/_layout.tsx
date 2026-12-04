@@ -22,6 +22,7 @@ import GeofenceManager from '../src/utils/GeofenceManager';
 import Overlays from '../src/components/navigation/Overlays';
 import withHotUpdater from '../src/utils/withHotUpdater';
 import { migrateDatabase, migrateHistoryFromMMKV } from '../src/db';
+import { subscribeToNavigationAlerts } from '../src/utils/navigationAlerts';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -84,6 +85,14 @@ function useNotificationRouting() {
   }, [handleNotificationResponse]);
 }
 
+function useNavigationAlertRouting() {
+  const router = useRouter();
+
+  useEffect(() => subscribeToNavigationAlerts((id) => {
+    router.push({ pathname: '/alert-modal', params: { id } } as any);
+  }), [router]);
+}
+
 function RootLayoutContent() {
   const [fontsLoaded] = useFonts({
     Outfit_400Regular,
@@ -97,6 +106,7 @@ function RootLayoutContent() {
   const geofenceEnabled = settings?.geofenceEnabled ?? true;
 
   useNotificationRouting();
+  useNavigationAlertRouting();
 
   // Arm the gym geofence once state is loaded and reconcile it whenever the
   // gym location or the toggle changes. The background task (registered at
@@ -165,6 +175,15 @@ function RootLayoutContent() {
         }}
       >
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="alert-modal"
+          options={{
+            headerShown: false,
+            presentation: 'modal',
+            animation: 'slide_from_bottom',
+            gestureEnabled: true,
+          }}
+        />
         <Stack.Screen
           name="stretching"
           options={{

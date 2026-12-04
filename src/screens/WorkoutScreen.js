@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity,
-  Alert, Modal, TextInput, FlatList, SectionList,
+  Modal, TextInput, FlatList, SectionList,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -20,6 +20,7 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import { COLORS, STAT_COLORS, FONTS, FONT_SIZES, SPACING, BORDER_RADIUS } from '../theme';
+import { showNavigationAlert } from '../utils/navigationAlerts';
 import { usePlayer } from '../store/PlayerContext';
 import useShapeStyles from '../utils/useShapeStyles';
 import { EXERCISES, DUNGEONS } from '../data/exercises';
@@ -992,7 +993,7 @@ export default function WorkoutScreen() {
   }, []);
 
   const handleRemoveExercise = useCallback((exerciseId, exerciseName) => {
-    Alert.alert(
+    showNavigationAlert(
       'Remove Exercise?',
       `Remove "${exerciseName}" from this workout?`,
       [
@@ -1009,7 +1010,7 @@ export default function WorkoutScreen() {
     const completedAnything = Object.values(activeWorkout.completedSets || {})
       .some(sets => sets && sets.some(Boolean));
     if (!completedAnything) {
-      Alert.alert('No Exercises Completed', 'Complete at least one set before finishing.');
+      showNavigationAlert('No Exercises Completed', 'Complete at least one set before finishing.');
       return;
     }
     // Clean up rest timer and notifications
@@ -1031,7 +1032,7 @@ export default function WorkoutScreen() {
   };
 
   const handleCancel = () => {
-    Alert.alert(
+    showNavigationAlert(
       'Abandon Dungeon?',
       'All progress in this workout will be lost.',
       [
