@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useMemo } from 'react';
-import { Alert } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
@@ -8,6 +7,7 @@ import { processXPGain, getRankForLevel, getStatLevel } from '../utils/leveling'
 import { generateDailyQuests, shouldResetQuests, getTodayString } from '../utils/quests';
 import { matchedMilestone } from '../components/StreakMilestoneOverlay';
 import SoundManager from '../utils/SoundManager';
+import { showNavigationAlert } from '../utils/navigationAlerts';
 
 const STORAGE_KEY = '@solo_leveling_gym';
 const BACKUP_KEY  = '@solo_leveling_gym_backup';
@@ -791,7 +791,7 @@ export function PlayerProvider({ children }) {
       await Sharing.shareAsync(fileUri, { mimeType: 'application/json', dialogTitle: 'Export Hunter Data' });
     } catch (e) {
       console.error('Export failed:', e);
-      Alert.alert('Export Failed', 'Could not export your data. Please try again.');
+      showNavigationAlert('Export Failed', 'Could not export your data. Please try again.');
     }
   }, [state]);
 
@@ -802,10 +802,10 @@ export function PlayerProvider({ children }) {
       const json   = await FileSystem.readAsStringAsync(result.assets[0].uri);
       const parsed = JSON.parse(json);
       if (!parsed.playerName || typeof parsed.level !== 'number') {
-        Alert.alert('Invalid File', 'This file is not a valid Solo Leveling Gym backup.');
+        showNavigationAlert('Invalid File', 'This file is not a valid Solo Leveling Gym backup.');
         return;
       }
-      Alert.alert(
+      showNavigationAlert(
         'Restore Data?',
         `This will replace ALL current data with the backup from "${parsed.playerName}" (Level ${parsed.level}). This cannot be undone.`,
         [
@@ -819,14 +819,14 @@ export function PlayerProvider({ children }) {
               storage.set(STORAGE_KEY, saveJson);
               storage.set(BACKUP_KEY,  saveJson);
               dispatch({ type: ActionTypes.LOAD_STATE, payload: migrated });
-              Alert.alert('Restored', 'Your hunter data has been restored successfully.');
+              showNavigationAlert('Restored', 'Your hunter data has been restored successfully.');
             },
           },
         ]
       );
     } catch (e) {
       console.error('Import failed:', e);
-      Alert.alert('Import Failed', 'Could not read the backup file. Make sure it is a valid JSON file.');
+      showNavigationAlert('Import Failed', 'Could not read the backup file. Make sure it is a valid JSON file.');
     }
   }, []);
 

@@ -31,7 +31,7 @@ ios/SoloLevelingGym.xcodeproj/project.xcworkspace/
 
 # hot-updater
 .hot-updater/output
-publish-ota-update.yaml
+.local/
 .idea
 .dockerignore
 .claude/settings.local.json
