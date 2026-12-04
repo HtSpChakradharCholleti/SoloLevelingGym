@@ -1,5 +1,6 @@
 // React Native
-import { Platform, Alert } from 'react-native';
+import { Platform } from 'react-native';
+import { showNavigationAlert } from './navigationAlerts';
 
 // Third-party
 import { getVersion } from 'react-native-device-info';
@@ -254,7 +255,7 @@ export async function checkForOTAUpdate(onProgress) {
       await HotUpdater.reload();
     } else {
       console.log('[OTA] Soft update — prompting user to restart.');
-      Alert.alert(
+      showNavigationAlert(
         '🔄 Update Downloaded',
         'A new version has been downloaded. It will be applied when you restart the app.',
         [

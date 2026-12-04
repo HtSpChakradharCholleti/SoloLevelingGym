@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, StyleSheet, Dimensions, TouchableOpacity, Alert, Switch, AppState } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Dimensions, TouchableOpacity, Switch, AppState } from 'react-native';
 import Animated, { useSharedValue, useAnimatedStyle, withTiming, withDelay, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ import GeofenceManager from '../utils/GeofenceManager';
 import { formatDistance } from '../utils/geo';
 import WeightLogModal from '../components/WeightLogModal';
 import { testOTAConnectivity, checkForOTAUpdate } from '../utils/otaDiagnostics';
+import { showNavigationAlert } from '../utils/navigationAlerts';
 import { HotUpdater } from '@hot-updater/react-native';
 import XPRing from '../components/XPRing';
 import StatRadarChart from '../components/StatRadarChart';
@@ -89,30 +90,30 @@ export default function HunterProfileScreen() {
     try {
       const { foreground, background } = await GeofenceManager.requestPermissions();
       if (!foreground) {
-        Alert.alert('Location Permission Needed', 'Allow location access to set your gym.');
+        showNavigationAlert('Location Permission Needed', 'Allow location access to set your gym.');
         return;
       }
       const gym = await GeofenceManager.captureGymLocation(200);
       setGymLocation(gym);
       if (!background) {
-        Alert.alert(
+        showNavigationAlert(
           'Gym Set 📍',
           'Background location wasn’t granted. The arrival alert only works while the app is running. Allow "Always" location in Settings for the full experience.'
         );
       } else {
-        Alert.alert('Gym Set 📍', 'We’ll let you know when you get to the gym so you can start your warmup.');
+        showNavigationAlert('Gym Set 📍', 'We’ll let you know when you get to the gym so you can start your warmup.');
       }
       refreshGymStatus();
     } catch (e) {
       console.warn('Failed to set gym location:', e?.message || e);
-      Alert.alert('Couldn’t Set Gym', 'We couldn’t get an accurate location. Try again with GPS on.');
+      showNavigationAlert('Couldn’t Set Gym', 'We couldn’t get an accurate location. Try again with GPS on.');
     } finally {
       setIsSettingGym(false);
     }
   };
 
   const handleClearGym = () => {
-    Alert.alert('Clear Gym Location?', 'Arrival alerts will be turned off.', [
+    showNavigationAlert('Clear Gym Location?', 'Arrival alerts will be turned off.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: () => setGymLocation(null) },
     ]);
@@ -133,7 +134,7 @@ export default function HunterProfileScreen() {
         setOtaStatus('success');
       } else {
         setOtaStatus('error');
-        Alert.alert(
+        showNavigationAlert(
           'Connection Failed',
           `${result.hasInternet ? 'Internet OK but OTA server unreachable' : 'No internet connection'}\n\n${result.error}`,
         );
@@ -159,7 +160,7 @@ export default function HunterProfileScreen() {
         setTimeout(() => setOtaStatus('idle'), 3000);
       } else if (result.status === 'ERROR') {
         setOtaStatus('error');
-        Alert.alert('Update Failed', result.message);
+        showNavigationAlert('Update Failed', result.message);
         setTimeout(() => setOtaStatus('idle'), 3000);
       }
       // 'UPDATED' case triggers reload via checkForOTAUpdate
@@ -1007,11 +1008,11 @@ export default function HunterProfileScreen() {
               !(settings?.notificationsEnabled ?? true) && { opacity: 0.5 }]}
             onPress={async () => {
               if (!(settings?.notificationsEnabled ?? true)) {
-                Alert.alert("Notifications Disabled", "Enable notifications in Settings to test them.");
+                showNavigationAlert("Notifications Disabled", "Enable notifications in Settings to test them.");
                 return;
               }
               await NotificationManager.scheduleTestNotification();
-              Alert.alert("System Notification", "Test notification scheduled for 5 seconds from now.");
+              showNavigationAlert("System Notification", "Test notification scheduled for 5 seconds from now.");
             }}
           >
             <MaterialCommunityIcons name="bell-ring" size={20} color={COLORS.accent} />
@@ -1022,7 +1023,7 @@ export default function HunterProfileScreen() {
             style={[styles.actionButton, { borderColor: COLORS.danger }]}
             onPress={async () => {
               await NotificationManager.cancelAllNotifications();
-              Alert.alert("System Notification", "All scheduled notifications have been cleared.");
+              showNavigationAlert("System Notification", "All scheduled notifications have been cleared.");
             }}
           >
             <MaterialCommunityIcons name="bell-off" size={20} color={COLORS.danger} />
