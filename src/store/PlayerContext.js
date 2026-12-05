@@ -1,8 +1,22 @@
-import React, { createContext, useContext, useReducer, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useReducer, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { storage } from './storage';
+import {
+  migrateDatabase,
+  migrateAllFromMMKV,
+  loadAllRecordsFromDB,
+  savePlayerProfile,
+  saveActiveWorkout,
+  replaceDailyQuests,
+  updateDailyQuestsCompletion,
+  insertWorkoutSession,
+  upsertWeightEntry,
+  upsertMeasurementEntry,
+  clearAllRecords,
+  importAllRecords,
+} from '../db';
 import { processXPGain, getRankForLevel, getStatLevel } from '../utils/leveling';
 import { generateDailyQuests, shouldResetQuests, getTodayString } from '../utils/quests';
 import { matchedMilestone } from '../components/StreakMilestoneOverlay';
@@ -11,7 +25,7 @@ import { showNavigationAlert } from '../utils/navigationAlerts';
 
 const STORAGE_KEY = '@solo_leveling_gym';
 const BACKUP_KEY  = '@solo_leveling_gym_backup';
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 5;
 
 /**
  * Migrate persisted state from older schema versions to current.
@@ -62,6 +76,13 @@ export function migrateState(raw) {
     state.gymLocation = state.gymLocation ?? null;
     state.schemaVersion = 4;
     version = 4;
+  }
+
+  // v4 → v5: MMKV stores configuration only (settings, gymLocation, schemaVersion).
+  // All player, quest, workout, weight, and measurement records live in op-sqlite.
+  if (version < 5) {
+    state.schemaVersion = 5;
+    version = 5;
   }
 
   return state;
@@ -389,7 +410,7 @@ export function playerReducer(state, action) {
         currentStreak: newStreak,
         bestStreak: Math.max(state.bestStreak, newStreak),
         lastWorkoutDate: today,
-        workoutHistory: [historyEntry, ...state.workoutHistory].slice(0, 100),
+        workoutHistory: [historyEntry, ...state.workoutHistory],
         // ── Reward overlays ─────────────────────────────────────────────
         // Surface the just-finished workout so App.js can show a
         // "Dungeon Cleared" celebration. Computed here (not in the thunk)
@@ -510,17 +531,122 @@ function isConsecutiveDay(dateStr1, dateStr2) {
 
 export function PlayerProvider({ children }) {
   const [state, dispatch] = useReducer(playerReducer, initialState);
+  const prevStateRef = useRef(null);
+  const skipNextSyncRef = useRef(false);
 
-  // Load saved state
+  // Load saved config from MMKV and records from op-sqlite
   useEffect(() => {
     loadState();
   }, []);
 
-  // Save state on changes
+  // Sync changes: MMKV for configuration only; op-sqlite for all records
   useEffect(() => {
-    if (state.isLoaded) {
-      saveState(state);
+    if (!state.isLoaded) return;
+
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      prevStateRef.current = state;
+      return;
     }
+
+    const prev = prevStateRef.current;
+    if (!prev) {
+      prevStateRef.current = state;
+      return;
+    }
+
+    if (
+      state.settings !== prev.settings ||
+      state.gymLocation !== prev.gymLocation ||
+      state.schemaVersion !== prev.schemaVersion
+    ) {
+      saveConfig(state);
+    }
+
+    if (state.activeWorkout !== prev.activeWorkout) {
+      saveActiveWorkout(state.activeWorkout).catch((e) =>
+        console.error('Failed to save active workout:', e)
+      );
+    }
+
+    if (
+      state.workoutHistory !== prev.workoutHistory &&
+      state.workoutHistory.length > prev.workoutHistory.length
+    ) {
+      insertWorkoutSession(state.workoutHistory[0]).catch((e) =>
+        console.error('Failed to insert workout session:', e)
+      );
+    }
+
+    if (state.weightHistory !== prev.weightHistory) {
+      const prevMap = new Map(prev.weightHistory.map((e) => [e.date, e]));
+      for (const entry of state.weightHistory) {
+        const old = prevMap.get(entry.date);
+        if (!old || old.weight !== entry.weight || old.unit !== entry.unit) {
+          upsertWeightEntry(entry).catch((e) =>
+            console.error('Failed to upsert weight entry:', e)
+          );
+        }
+      }
+    }
+
+    if (state.measurementsHistory !== prev.measurementsHistory) {
+      const prevMap = new Map(prev.measurementsHistory.map((e) => [e.date, e]));
+      for (const entry of state.measurementsHistory) {
+        const old = prevMap.get(entry.date);
+        if (
+          !old ||
+          old.bicep !== entry.bicep ||
+          old.chest !== entry.chest ||
+          old.belly !== entry.belly ||
+          old.unit !== entry.unit
+        ) {
+          upsertMeasurementEntry(entry).catch((e) =>
+            console.error('Failed to upsert measurement entry:', e)
+          );
+        }
+      }
+    }
+
+    if (state.dailyQuests !== prev.dailyQuests) {
+      if (state.lastQuestDate !== prev.lastQuestDate) {
+        replaceDailyQuests(state.dailyQuests).catch((e) =>
+          console.error('Failed to replace daily quests:', e)
+        );
+      } else {
+        updateDailyQuestsCompletion(state.dailyQuests).catch((e) =>
+          console.error('Failed to update daily quests:', e)
+        );
+      }
+    }
+
+    if (
+      state.playerName !== prev.playerName ||
+      state.level !== prev.level ||
+      state.xp !== prev.xp ||
+      state.rank !== prev.rank ||
+      state.stats !== prev.stats ||
+      state.totalWorkouts !== prev.totalWorkouts ||
+      state.currentStreak !== prev.currentStreak ||
+      state.bestStreak !== prev.bestStreak ||
+      state.lastWorkoutDate !== prev.lastWorkoutDate ||
+      state.lastQuestDate !== prev.lastQuestDate
+    ) {
+      savePlayerProfile({
+        playerName: state.playerName,
+        level: state.level,
+        xp: state.xp,
+        rank: state.rank,
+        stats: state.stats,
+        totalWorkouts: state.totalWorkouts,
+        currentStreak: state.currentStreak,
+        bestStreak: state.bestStreak,
+        lastWorkoutDate: state.lastWorkoutDate,
+        lastQuestDate: state.lastQuestDate,
+      }).catch((e) => console.error('Failed to save player profile:', e));
+    }
+
+    prevStateRef.current = state;
   }, [state]);
 
   // Check for daily quest reset
@@ -541,55 +667,69 @@ export function PlayerProvider({ children }) {
     }
   }, [state.showLevelUp]);
 
-  const loadState = () => {
-    const applyParsed = (parsed) => {
-      const migrated = migrateState(parsed);
-      dispatch({ type: ActionTypes.LOAD_STATE, payload: migrated });
-      if (migrated.settings?.bgmEnabled === false) SoundManager.pauseBGM();
-    };
+  const readConfigFromMMKV = () => {
     try {
       const saved = storage.getString(STORAGE_KEY);
       if (saved) {
-        applyParsed(JSON.parse(saved));
-      } else {
-        dispatch({ type: ActionTypes.LOAD_STATE, payload: {} });
+        return migrateState(JSON.parse(saved));
       }
     } catch (e) {
-      // Primary corrupted — try backup
-      console.warn('Primary state corrupted, trying backup...', e);
+      console.warn('Primary config corrupted, trying backup...', e);
       try {
         const backup = storage.getString(BACKUP_KEY);
         if (backup) {
-          applyParsed(JSON.parse(backup));
-          storage.set(STORAGE_KEY, backup); // restore primary
-          return;
+          const migrated = migrateState(JSON.parse(backup));
+          storage.set(STORAGE_KEY, backup);
+          return migrated;
         }
       } catch (backupErr) {
-        console.error('Backup also corrupted:', backupErr);
+        console.error('Backup config also corrupted:', backupErr);
       }
+    }
+    return null;
+  };
+
+  const loadState = async () => {
+    try {
+      await migrateDatabase();
+      await migrateAllFromMMKV();
+      const configState = readConfigFromMMKV();
+      const dbRecords = await loadAllRecordsFromDB();
+
+      const merged = {
+        ...(configState ? prepareConfigPayload(configState) : {}),
+        ...(dbRecords.profile || {}),
+        activeWorkout: dbRecords.activeWorkout,
+        dailyQuests: dbRecords.dailyQuests,
+        workoutHistory: dbRecords.workoutHistory,
+        weightHistory: dbRecords.weightHistory,
+        measurementsHistory: dbRecords.measurementsHistory,
+      };
+
+      skipNextSyncRef.current = true;
+      dispatch({ type: ActionTypes.LOAD_STATE, payload: merged });
+      if (merged.settings?.bgmEnabled === false) SoundManager.pauseBGM();
+    } catch (e) {
+      console.error('Failed to load state:', e);
+      skipNextSyncRef.current = true;
       dispatch({ type: ActionTypes.LOAD_STATE, payload: {} });
     }
   };
 
-  /** Strips transient UI fields before persisting. */
-  const prepareSavePayload = (currentState) => {
-    const toSave = { ...currentState };
-    delete toSave.isLoaded;
-    delete toSave.showLevelUp;
-    delete toSave.levelUpData;
-    delete toSave.xpToasts;
-    delete toSave.workoutCompletionData;
-    delete toSave.streakMilestoneData;
-    return toSave;
-  };
+  /** Strips all domain records — MMKV stores configuration only. */
+  const prepareConfigPayload = (currentState) => ({
+    settings: currentState.settings || initialState.settings,
+    gymLocation: currentState.gymLocation ?? null,
+    schemaVersion: currentState.schemaVersion || CURRENT_SCHEMA_VERSION,
+  });
 
-  const saveState = (currentState) => {
+  const saveConfig = (currentState) => {
     try {
-      const json = JSON.stringify(prepareSavePayload(currentState));
+      const json = JSON.stringify(prepareConfigPayload(currentState));
       storage.set(STORAGE_KEY, json);
-      storage.set(BACKUP_KEY,  json);
+      storage.set(BACKUP_KEY, json);
     } catch (e) {
-      console.error('Failed to save state:', e);
+      console.error('Failed to save config:', e);
     }
   };
 
@@ -771,10 +911,12 @@ export function PlayerProvider({ children }) {
     dispatch({ type: ActionTypes.SET_GYM_LOCATION, payload: location });
   }, []);
 
-  const resetAll = useCallback(() => {
+  const resetAll = useCallback(async () => {
     try {
-      storage.delete(STORAGE_KEY);
-      storage.delete(BACKUP_KEY);
+      storage.remove(STORAGE_KEY);
+      storage.remove(BACKUP_KEY);
+      await clearAllRecords();
+      skipNextSyncRef.current = true;
       dispatch({ type: ActionTypes.RESET_ALL });
     } catch (e) {
       console.error('Failed to reset:', e);
@@ -783,7 +925,13 @@ export function PlayerProvider({ children }) {
 
   const exportData = useCallback(async () => {
     try {
-      const payload = prepareSavePayload(state);
+      const payload = { ...state };
+      delete payload.isLoaded;
+      delete payload.showLevelUp;
+      delete payload.levelUpData;
+      delete payload.xpToasts;
+      delete payload.workoutCompletionData;
+      delete payload.streakMilestoneData;
       delete payload.activeWorkout; // don't export in-progress workout
       const json    = JSON.stringify(payload, null, 2);
       const fileUri = FileSystem.documentDirectory + 'solo-leveling-backup.json';
@@ -813,11 +961,28 @@ export function PlayerProvider({ children }) {
           {
             text: 'Restore',
             style: 'destructive',
-            onPress: () => {
-              const migrated  = migrateState(parsed);
-              const saveJson  = JSON.stringify(migrated);
-              storage.set(STORAGE_KEY, saveJson);
-              storage.set(BACKUP_KEY,  saveJson);
+            onPress: async () => {
+              const migrated = migrateState(parsed);
+              saveConfig(migrated);
+              await importAllRecords({
+                profile: {
+                  playerName: migrated.playerName || 'Hunter',
+                  level: migrated.level ?? 1,
+                  xp: migrated.xp ?? 0,
+                  rank: migrated.rank || 'E',
+                  stats: migrated.stats || { ...DEFAULT_STATS },
+                  totalWorkouts: migrated.totalWorkouts ?? 0,
+                  currentStreak: migrated.currentStreak ?? 0,
+                  bestStreak: migrated.bestStreak ?? 0,
+                  lastWorkoutDate: migrated.lastWorkoutDate ?? null,
+                  lastQuestDate: migrated.lastQuestDate ?? null,
+                },
+                dailyQuests: migrated.dailyQuests || [],
+                workoutHistory: migrated.workoutHistory || [],
+                weightHistory: migrated.weightHistory || [],
+                measurementsHistory: migrated.measurementsHistory || [],
+              });
+              skipNextSyncRef.current = true;
               dispatch({ type: ActionTypes.LOAD_STATE, payload: migrated });
               showNavigationAlert('Restored', 'Your hunter data has been restored successfully.');
             },

@@ -208,6 +208,27 @@ describe('playerReducer', () => {
     );
   });
 
+  it('FINISH_WORKOUT preserves more than 100 sessions in workoutHistory', () => {
+    let state = {
+      ...initialState,
+      workoutHistory: Array.from({ length: 105 }, (_, i) => ({
+        id: `workout_${i}`,
+        date: '2026-08-01',
+        startTime: 1000 + i,
+        endTime: 2000 + i,
+        duration: 1000,
+        exercises: [],
+        xpEarned: 10,
+        statXPEarned: {},
+      })),
+    };
+    state = dispatch(state, ActionTypes.START_WORKOUT, {
+      exercises: [{ id: 'ex1', sets: 1, name: 'Push-ups' }],
+    });
+    const next = dispatch(state, ActionTypes.FINISH_WORKOUT);
+    expect(next.workoutHistory).toHaveLength(106);
+  });
+
   it('CANCEL_WORKOUT clears the active workout without history', () => {
     const state = dispatch(initialState, ActionTypes.START_WORKOUT, {
       exercises: [{ id: 'ex1' }],
@@ -311,7 +332,7 @@ describe('playerReducer', () => {
       };
       const migrated = migrateState(v2);
       expect(migrated.settings.notificationsEnabled).toBe(true);
-      expect(migrated.schemaVersion).toBe(4);
+      expect(migrated.schemaVersion).toBe(5);
     });
 
     it('preserves an explicit notificationsEnabled value when migrating', () => {
@@ -336,7 +357,7 @@ describe('playerReducer', () => {
         },
       };
       const migrated = migrateState(v3);
-      expect(migrated.schemaVersion).toBe(4);
+      expect(migrated.schemaVersion).toBe(5);
       expect(migrated.gymLocation).toBeNull();
       expect(migrated.settings.geofenceEnabled).toBe(true);
     });
@@ -361,7 +382,7 @@ describe('playerReducer', () => {
         },
       };
       const migrated = migrateState(v3);
-      expect(migrated.schemaVersion).toBe(4);
+      expect(migrated.schemaVersion).toBe(5);
       expect(migrated.settings.shapeMode).toBe('rounded');
     });
 
@@ -375,7 +396,7 @@ describe('playerReducer', () => {
         },
       };
       const migrated = migrateState(v3);
-      expect(migrated.schemaVersion).toBe(4);
+      expect(migrated.schemaVersion).toBe(5);
       expect(migrated.settings.shapeMode).toBe('square');
     });
   });
