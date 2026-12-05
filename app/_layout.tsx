@@ -21,7 +21,7 @@ import NotificationManager, { initNotifications } from '../src/utils/Notificatio
 import GeofenceManager from '../src/utils/GeofenceManager';
 import Overlays from '../src/components/navigation/Overlays';
 import withHotUpdater from '../src/utils/withHotUpdater';
-import { migrateDatabase, migrateHistoryFromMMKV } from '../src/db';
+import { migrateDatabase } from '../src/db';
 import { subscribeToNavigationAlerts } from '../src/utils/navigationAlerts';
 
 SplashScreen.preventAutoHideAsync();
@@ -145,7 +145,6 @@ function RootLayoutContent() {
 
     try {
       await migrateDatabase();
-      await migrateHistoryFromMMKV();
     } catch (e) {
       console.error('Database migration failed:', e);
     }

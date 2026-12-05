@@ -32,6 +32,15 @@ class InMemoryDB {
       if (match) this._getTable(match[1]);
     } else if (upper.startsWith('CREATE INDEX')) {
       // no-op
+    } else if (upper.startsWith('PRAGMA TABLE_INFO')) {
+      const match = normalized.match(/PRAGMA table_info\((\w+)\)/i);
+      if (match) {
+        const table = this._getTable(match[1]);
+        const cols = table.length > 0 ? Object.keys(table[0]) : [];
+        result.rows = cols.map((name, cid) => ({ cid, name, type: 'TEXT' }));
+      }
+    } else if (upper.startsWith('ALTER TABLE')) {
+      // no-op for in-memory schemaless rows
     } else if (upper.startsWith('BEGIN TRANSACTION')) {
       this.inTransaction = true;
     } else if (upper.startsWith('COMMIT')) {
@@ -42,7 +51,7 @@ class InMemoryDB {
       this.inTransaction = false;
       this.transactionQueue = [];
     } else if (upper.startsWith('INSERT')) {
-      const match = normalized.match(/INSERT(?: OR IGNORE)? INTO (\w+)/i);
+      const match = normalized.match(/INSERT(?: OR (?:IGNORE|REPLACE))? INTO (\w+)/i);
       if (match) {
         const table = this._getTable(match[1]);
         // Map positional params to columns by parsing the column list.
@@ -54,14 +63,38 @@ class InMemoryDB {
         columns.forEach((col, idx) => {
           row[col] = params[idx];
         });
-        if (normalized.toUpperCase().includes('OR IGNORE')) {
-          const pk = columns[0];
-          const exists = table.some((r) => r[pk] === row[pk]);
-          if (!exists) table.push(row);
+        const pk = columns[0];
+        const existingIdx = table.findIndex((r) => r[pk] === row[pk]);
+        if (upper.includes('OR IGNORE')) {
+          if (existingIdx < 0) table.push(row);
+        } else if (upper.includes('OR REPLACE')) {
+          if (existingIdx >= 0) {
+            table[existingIdx] = row;
+          } else {
+            table.push(row);
+          }
         } else {
           table.push(row);
         }
         result.rowsAffected = 1;
+      }
+    } else if (upper.startsWith('UPDATE')) {
+      const match = normalized.match(/UPDATE (\w+) SET (.+?)(?: WHERE (.+))?$/i);
+      if (match) {
+        const table = this._getTable(match[1]);
+        const setPairs = match[2].split(',').map((s) => s.trim().split('=')[0].trim());
+        const whereCol = this._parseWhere(normalized);
+        const whereVal = whereCol ? params[setPairs.length] : undefined;
+        let affected = 0;
+        table.forEach((row) => {
+          if (!whereCol || row[whereCol] === whereVal) {
+            setPairs.forEach((col, idx) => {
+              row[col] = params[idx];
+            });
+            affected += 1;
+          }
+        });
+        result.rowsAffected = affected;
       }
     } else if (upper.startsWith('SELECT')) {
       const fromMatch = normalized.match(/FROM (\w+)/i);
